@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::{
     gomoku_engine as ge,
     gomoku_evaluation::{evaluate_in_progress, offset_position},
@@ -7,6 +9,17 @@ const FORCING_BUDGET: usize = 8;
 const WIN_MAX_SCORE: f32 = 10_000.0;
 const WIN_IN_FIVE_SCORE: f32 = WIN_MAX_SCORE - 5.0;
 const MIN_MATE_SCORE: f32 = WIN_MAX_SCORE - (ge::BOARD_SIZE * ge::BOARD_SIZE) as f32;
+
+/// The caller requested that the search stop.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SearchCancelled;
+
+fn check_cancelled(cancel: Option<&AtomicBool>) -> Result<(), SearchCancelled> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(SearchCancelled);
+    }
+    Ok(())
+}
 
 struct ProvenCandidate {
     position: ge::Position,
@@ -140,15 +153,29 @@ pub fn minimax_alpha_beta(
     beta: f32,
     ply: usize,
 ) -> f32 {
+    let player = if is_maximizing { bot } else { bot.opposite() };
+    minimax_from_board(board, player, bot, depth, (alpha, beta), ply, None)
+        .expect("search without a cancellation flag cannot be cancelled")
+}
+
+fn minimax_from_board(
+    board: ge::Board,
+    player: ge::Player,
+    bot: ge::Player,
+    depth: usize,
+    bounds: (f32, f32),
+    ply: usize,
+    cancel: Option<&AtomicBool>,
+) -> Result<f32, SearchCancelled> {
+    check_cancelled(cancel)?;
     match board.check_result() {
-        ge::GameResult::Win(winner) => return mate(bot, winner, ply),
-        ge::GameResult::Draw => return 0.0,
+        ge::GameResult::Win(winner) => return Ok(mate(bot, winner, ply)),
+        ge::GameResult::Draw => return Ok(0.0),
         ge::GameResult::InProgress => {}
     }
 
-    let player = if is_maximizing { bot } else { bot.opposite() };
     if !board.win_in_one(player).is_empty() {
-        return mate(bot, player, ply + 1);
+        return Ok(mate(bot, player, ply + 1));
     }
 
     let replies = WinningReplies::from_moves(&board.win_in_one(player.opposite()));
@@ -166,7 +193,7 @@ pub fn minimax_alpha_beta(
         empty,
         replies,
     };
-    minimax(node, bot, (alpha, beta))
+    minimax(node, bot, bounds, cancel)
 }
 
 struct MinimaxNode<'a> {
@@ -179,7 +206,13 @@ struct MinimaxNode<'a> {
 }
 
 /// Searches a node where the side to move has no immediate win.
-fn minimax(node: MinimaxNode<'_>, bot: ge::Player, (mut alpha, mut beta): (f32, f32)) -> f32 {
+fn minimax(
+    node: MinimaxNode<'_>,
+    bot: ge::Player,
+    (mut alpha, mut beta): (f32, f32),
+    cancel: Option<&AtomicBool>,
+) -> Result<f32, SearchCancelled> {
+    check_cancelled(cancel)?;
     let MinimaxNode {
         board,
         player,
@@ -189,10 +222,10 @@ fn minimax(node: MinimaxNode<'_>, bot: ge::Player, (mut alpha, mut beta): (f32, 
         replies,
     } = node;
     if empty == 0 {
-        return 0.0;
+        return Ok(0.0);
     }
     if replies == WinningReplies::Multiple {
-        return mate(bot, player.opposite(), ply + 2);
+        return Ok(mate(bot, player.opposite(), ply + 2));
     }
     let mut moves = match replies {
         WinningReplies::One(square) => vec![square],
@@ -200,7 +233,7 @@ fn minimax(node: MinimaxNode<'_>, bot: ge::Player, (mut alpha, mut beta): (f32, 
         _ => Vec::new(),
     };
     if moves.is_empty() {
-        return evaluate_in_progress(board, bot);
+        return Ok(evaluate_in_progress(board, bot));
     }
     if moves.len() > 1 {
         order_moves(&mut moves, board, player, depth >= 2);
@@ -226,7 +259,7 @@ fn minimax(node: MinimaxNode<'_>, bot: ge::Player, (mut alpha, mut beta): (f32, 
             empty: empty - 1,
             replies: next_replies,
         };
-        let score = minimax(child, bot, (alpha, beta));
+        let score = minimax(child, bot, (alpha, beta), cancel)?;
         if (maximizing && score > best) || (!maximizing && score < best) {
             best = score;
         }
@@ -239,7 +272,7 @@ fn minimax(node: MinimaxNode<'_>, bot: ge::Player, (mut alpha, mut beta): (f32, 
             break;
         }
     }
-    best
+    Ok(best)
 }
 
 fn order_moves(
@@ -265,20 +298,42 @@ pub fn best_move_alpha_beta(
     player: ge::Player,
     depth: usize,
 ) -> Option<(usize, usize)> {
+    find_best_move(board, player, depth, None)
+        .expect("search without a cancellation flag cannot be cancelled")
+}
+
+/// Finds the same move as [`best_move_alpha_beta`], checking `cancel` during search.
+/// Returns [`SearchCancelled`] if the flag is observed before the search finishes.
+pub fn best_move_alpha_beta_cancellable(
+    board: ge::Board,
+    player: ge::Player,
+    depth: usize,
+    cancel: &AtomicBool,
+) -> Result<Option<ge::Position>, SearchCancelled> {
+    find_best_move(board, player, depth, Some(cancel))
+}
+
+fn find_best_move(
+    board: ge::Board,
+    player: ge::Player,
+    depth: usize,
+    cancel: Option<&AtomicBool>,
+) -> Result<Option<ge::Position>, SearchCancelled> {
+    check_cancelled(cancel)?;
     if matches!(
         board.check_result(),
         ge::GameResult::Draw | ge::GameResult::Win(_)
     ) {
-        return None;
+        return Ok(None);
     }
     assert!(depth > 0, "Search depth must be at least 1");
 
     if let Some(position) = board.win_in_one(player).first() {
-        return Some(*position);
+        return Ok(Some(*position));
     }
     let opponent_wins = board.win_in_one(player.opposite());
     if opponent_wins.len() == 1 {
-        return Some(opponent_wins[0]);
+        return Ok(Some(opponent_wins[0]));
     }
     let center = board.size() / 2;
     if board
@@ -287,7 +342,7 @@ pub fn best_move_alpha_beta(
         .flatten()
         .all(|cell| *cell == ge::Cell::Empty)
     {
-        return Some((center, center));
+        return Ok(Some((center, center)));
     }
     let mut moves = board.available_empty_moves_close(CLOSE_RANGE_PARAM);
 
@@ -295,12 +350,13 @@ pub fn best_move_alpha_beta(
 
     if opponent_wins.is_empty() {
         for &position in &moves {
+            check_cancelled(cancel)?;
             let next = board
                 .apply_move(position, player)
                 .expect("root move must be legal");
             if winning_replies_through(&next, position, player) == WinningReplies::Multiple {
                 println!("Confirmed win; distance in searched tree: 3 half-moves");
-                return Some(position);
+                return Ok(Some(position));
             }
         }
     }
@@ -310,10 +366,15 @@ pub fn best_move_alpha_beta(
     // establish the outcome, but their distances are upper bounds.
     let mut alpha = f32::NEG_INFINITY;
     for position in moves {
+        check_cancelled(cancel)?;
         let new_board = board.apply_move(position, player).expect("Expect the best");
-        if let ForcingResult::ProvenWin { plies } =
-            search_forcing_line(&new_board, player, player.opposite(), FORCING_BUDGET)
-        {
+        if let ForcingResult::ProvenWin { plies } = search_forcing_line(
+            &new_board,
+            player,
+            player.opposite(),
+            FORCING_BUDGET,
+            cancel,
+        )? {
             candidates.push(RootCandidate::ProvenWin(ProvenCandidate {
                 position,
                 plies: plies + 1,
@@ -324,21 +385,29 @@ pub fn best_move_alpha_beta(
             player.opposite(),
             player.opposite(),
             FORCING_BUDGET,
-        ) {
+            cancel,
+        )? {
             candidates.push(RootCandidate::ProvenLoss(ProvenCandidate {
                 position,
                 plies: plies + 1,
                 minimax_score: None,
             }));
         } else {
-            let score =
-                minimax_alpha_beta(new_board, false, player, depth - 1, alpha, f32::INFINITY, 1);
+            let score = minimax_from_board(
+                new_board,
+                player.opposite(),
+                player,
+                depth - 1,
+                (alpha, f32::INFINITY),
+                1,
+                cancel,
+            )?;
             let candidate = if score >= MIN_MATE_SCORE && score > alpha {
                 // With beta = infinity, improving alpha gives an exact search
                 // result. A fail-low positive bound alone cannot prove a win.
                 if score == WIN_IN_FIVE_SCORE {
                     println!("Confirmed win; distance in searched tree: 5 half-moves");
-                    return Some(position);
+                    return Ok(Some(position));
                 }
                 RootCandidate::ProvenWin(ProvenCandidate {
                     position,
@@ -381,17 +450,17 @@ pub fn best_move_alpha_beta(
         }
     }
     if !wins.is_empty() {
-        return best_proven_move(board, player, depth, ProvenGroup::Wins(wins));
+        return best_proven_move(board, player, depth, ProvenGroup::Wins(wins), cancel);
     }
     if let Some(chosen) = best_unresolved {
         println!(
             "Current evaluation by bot (heuristic): {}",
             chosen.minimax_score
         );
-        return Some(chosen.position);
+        return Ok(Some(chosen.position));
     }
 
-    best_proven_move(board, player, depth, ProvenGroup::Losses(losses))
+    best_proven_move(board, player, depth, ProvenGroup::Losses(losses), cancel)
 }
 
 fn best_proven_move(
@@ -399,7 +468,8 @@ fn best_proven_move(
     player: ge::Player,
     depth: usize,
     group: ProvenGroup,
-) -> Option<ge::Position> {
+    cancel: Option<&AtomicBool>,
+) -> Result<Option<ge::Position>, SearchCancelled> {
     let (mut candidates, winning) = match group {
         ProvenGroup::Wins(candidates) => (candidates, true),
         ProvenGroup::Losses(candidates) => (candidates, false),
@@ -411,6 +481,7 @@ fn best_proven_move(
     let mut best_exact: Option<(usize, f32)> = None;
     let mut has_unresolved_distance = false;
     for (index, candidate) in candidates.iter_mut().enumerate() {
+        check_cancelled(cancel)?;
         if !winning
             && best_exact
                 .is_some_and(|(_, score)| candidate.plies <= (WIN_MAX_SCORE + score) as usize)
@@ -422,15 +493,15 @@ fn best_proven_move(
         let next = board
             .apply_move(candidate.position, player)
             .expect("Root candidate must be legal");
-        let score = minimax_alpha_beta(
+        let score = minimax_from_board(
             next,
-            false,
+            player.opposite(),
             player,
             depth - 1,
-            f32::NEG_INFINITY,
-            f32::INFINITY,
+            (f32::NEG_INFINITY, f32::INFINITY),
             1,
-        );
+            cancel,
+        )?;
         candidate.minimax_score = Some(score);
         let resolved = if winning {
             score >= MIN_MATE_SCORE
@@ -461,7 +532,9 @@ fn best_proven_move(
 
         _ => (0, false),
     };
-    let chosen = candidates.get(chosen_index)?;
+    let Some(chosen) = candidates.get(chosen_index) else {
+        return Ok(None);
+    };
     let outcome = if winning { "win" } else { "loss" };
     if let (true, Some(score)) = (distance_resolved, chosen.minimax_score) {
         let plies = (WIN_MAX_SCORE - score.abs()) as usize;
@@ -472,7 +545,7 @@ fn best_proven_move(
             "Confirmed {outcome}; distance unresolved; proof line: at most {plies} half-moves"
         );
     }
-    Some(chosen.position)
+    Ok(Some(chosen.position))
 }
 
 #[derive(Debug, PartialEq)]
@@ -545,31 +618,33 @@ fn search_forcing_line(
     attacker: ge::Player,
     to_move: ge::Player,
     budget: usize,
-) -> ForcingResult {
+    cancel: Option<&AtomicBool>,
+) -> Result<ForcingResult, SearchCancelled> {
+    check_cancelled(cancel)?;
     match board.check_result() {
         ge::GameResult::Win(winner) if winner == attacker => {
-            return ForcingResult::ProvenWin { plies: 0 };
+            return Ok(ForcingResult::ProvenWin { plies: 0 });
         }
-        ge::GameResult::Win(_) | ge::GameResult::Draw => return ForcingResult::Unknown,
+        ge::GameResult::Win(_) | ge::GameResult::Draw => return Ok(ForcingResult::Unknown),
         ge::GameResult::InProgress => {}
     }
     if budget == 0 {
-        return ForcingResult::Unknown;
+        return Ok(ForcingResult::Unknown);
     }
 
     if !board.win_in_one(to_move).is_empty() {
         if to_move == attacker {
-            return ForcingResult::ProvenWin { plies: 1 };
+            return Ok(ForcingResult::ProvenWin { plies: 1 });
         } else {
-            return ForcingResult::Unknown;
+            return Ok(ForcingResult::Unknown);
         }
     }
     let opponent_wins = board.win_in_one(to_move.opposite());
     if opponent_wins.len() >= 2 {
         if to_move.opposite() == attacker && budget >= 2 {
-            return ForcingResult::ProvenWin { plies: 2 };
+            return Ok(ForcingResult::ProvenWin { plies: 2 });
         } else {
-            return ForcingResult::Unknown;
+            return Ok(ForcingResult::Unknown);
         }
     };
     if opponent_wins.len() == 1 {
@@ -577,10 +652,17 @@ fn search_forcing_line(
         let next_board = board
             .apply_move(next_forcing_move, to_move)
             .expect("We expect in search forcing line to apply move correctly!");
-        return match search_forcing_line(&next_board, attacker, to_move.opposite(), budget - 1) {
+        let result = search_forcing_line(
+            &next_board,
+            attacker,
+            to_move.opposite(),
+            budget - 1,
+            cancel,
+        )?;
+        return Ok(match result {
             ForcingResult::ProvenWin { plies } => ForcingResult::ProvenWin { plies: plies + 1 },
             ForcingResult::Unknown => ForcingResult::Unknown,
-        };
+        });
     };
 
     if to_move == attacker {
@@ -590,7 +672,13 @@ fn search_forcing_line(
                 .apply_move(threat_move, to_move)
                 .expect("We expect in search forcing line to apply move correctly!");
 
-            match search_forcing_line(&next_board, attacker, to_move.opposite(), budget - 1) {
+            match search_forcing_line(
+                &next_board,
+                attacker,
+                to_move.opposite(),
+                budget - 1,
+                cancel,
+            )? {
                 ForcingResult::ProvenWin { plies } => {
                     candidate_plies = Some(match candidate_plies {
                         None => plies + 1,
@@ -608,11 +696,11 @@ fn search_forcing_line(
             }
         }
         if let Some(ret_plies) = candidate_plies {
-            return ForcingResult::ProvenWin { plies: ret_plies };
+            return Ok(ForcingResult::ProvenWin { plies: ret_plies });
         }
     }
 
-    ForcingResult::Unknown
+    Ok(ForcingResult::Unknown)
 }
 
 #[cfg(test)]

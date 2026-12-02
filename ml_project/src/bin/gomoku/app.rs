@@ -1,5 +1,17 @@
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
-use ml_project::gomoku_engine::{BOARD_SIZE, Cell, Game, GameResult, Player};
+use ml_project::{
+    gomoku_bot::{SearchCancelled, best_move_alpha_beta_cancellable},
+    gomoku_engine::{BOARD_SIZE, Cell, Game, GameResult, Player, Position},
+};
 
 const BACKGROUND: Color32 = Color32::from_rgb(218, 229, 219);
 const TEXT: Color32 = Color32::from_rgb(30, 48, 38);
@@ -9,7 +21,22 @@ const STATUS_BACKGROUND: Color32 = Color32::from_rgb(242, 246, 237);
 const WOOD: Color32 = Color32::from_rgb(218, 181, 126);
 const GRID: Color32 = Color32::from_rgb(114, 83, 48);
 
-const SEMI_MOVES_SEARCHING: usize = 4;
+const BOT_SEARCH_DEPTH: usize = 5;
+
+struct PendingSearch {
+    cancel: Arc<AtomicBool>,
+    worker: JoinHandle<Result<Option<Position>, SearchCancelled>>,
+}
+
+impl PendingSearch {
+    fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
 
 pub fn configure_style(ctx: &egui::Context) {
     // Keep the palette consistent even when the system uses a different theme.
@@ -67,6 +94,7 @@ pub struct GomokuApp {
     human_player: Player,
     moves: Vec<(usize, usize)>,
     error: Option<String>,
+    pending_search: Option<PendingSearch>,
 }
 
 impl Default for GomokuApp {
@@ -77,12 +105,20 @@ impl Default for GomokuApp {
             human_player: Player::X,
             moves: Vec::new(),
             error: None,
+            pending_search: None,
         }
+    }
+}
+
+impl Drop for GomokuApp {
+    fn drop(&mut self) {
+        self.cancel_bot_search();
     }
 }
 
 impl GomokuApp {
     fn new_game(&mut self) {
+        self.cancel_bot_search();
         self.game = Game::new();
         self.moves.clear();
         self.error = None;
@@ -118,17 +154,67 @@ impl GomokuApp {
                 return;
             }
         }
+        self.cancel_bot_search();
         self.game = restored;
         self.moves.pop();
         self.error = None;
     }
 
-    fn bot_move(&self) -> Option<(usize, usize)> {
-        ml_project::gomoku_bot::best_move_alpha_beta(
-            *self.game.board(),
-            self.game.turn(),
-            SEMI_MOVES_SEARCHING,
-        )
+    fn cancel_bot_search(&self) {
+        if let Some(pending) = &self.pending_search {
+            // Keep the slot occupied until the worker stops searching.
+            pending.cancel();
+        }
+    }
+
+    fn bot_can_play(&self) -> bool {
+        self.game.result() == GameResult::InProgress
+            && !self.human_can_play()
+            && self.error.is_none()
+    }
+
+    fn update_bot(&mut self, ctx: &egui::Context) {
+        if let Some(pending) = &self.pending_search
+            && !pending.worker.is_finished()
+        {
+            ctx.request_repaint_after(Duration::from_millis(50));
+            return;
+        }
+
+        if let Some(pending) = self.pending_search.take() {
+            let current = !pending.is_cancelled();
+            let result = pending.worker.join();
+            if current && self.bot_can_play() {
+                match result {
+                    Ok(Ok(Some(position))) => self.play(position),
+                    Ok(Ok(None)) => self.error = Some("The bot did not return a move.".into()),
+                    Ok(Err(SearchCancelled)) => {}
+                    Err(_) => self.error = Some("The bot search stopped unexpectedly.".into()),
+                }
+            }
+            ctx.request_repaint();
+            return;
+        }
+
+        if self.bot_can_play() {
+            self.start_bot_search();
+            ctx.request_repaint();
+        }
+    }
+
+    fn start_bot_search(&mut self) {
+        let board = *self.game.board();
+        let player = self.game.turn();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        match thread::Builder::new()
+            .name("gomoku-search".into())
+            .spawn(move || {
+                best_move_alpha_beta_cancellable(board, player, BOT_SEARCH_DEPTH, &worker_cancel)
+            }) {
+            Ok(worker) => self.pending_search = Some(PendingSearch { cancel, worker }),
+            Err(error) => self.error = Some(format!("Could not start the bot search: {error}")),
+        }
     }
 
     fn status(&self) -> String {
@@ -179,14 +265,12 @@ impl GomokuApp {
                     .color(MUTED)
                     .size(15.0),
                 );
-                if self.mode != Mode::ManVsMan {
-                    ui.label(
-                        RichText::new(
-                            "No bot connected yet. This mode is ready for a bot to be added.",
-                        )
-                        .color(TEXT)
-                        .size(16.0),
-                    );
+                if self
+                    .pending_search
+                    .as_ref()
+                    .is_some_and(|pending| !pending.is_cancelled())
+                {
+                    ui.label("Bot is thinking…");
                 }
             });
         ui.add_space(8.0);
@@ -209,9 +293,11 @@ impl GomokuApp {
                 .clicked()
             {
                 self.undo();
+                ui.ctx().request_repaint();
             }
             if ui.button("New game").clicked() {
                 self.new_game();
+                ui.ctx().request_repaint();
             }
             if let Some(&(row, column)) = self.moves.last() {
                 ui.label(
@@ -346,14 +432,7 @@ impl eframe::App for GomokuApp {
                 let viewport_bottom = ui.max_rect().bottom();
                 egui::ScrollArea::vertical().show(ui, |ui| self.show(ui, viewport_bottom));
             });
-        if self.game.result() == GameResult::InProgress
-            && !self.human_can_play()
-            && self.error.is_none()
-            && let Some(position) = self.bot_move()
-        {
-            self.play(position);
-            ui.ctx().request_repaint();
-        }
+        self.update_bot(ui.ctx());
     }
 }
 
@@ -426,5 +505,61 @@ impl BoardGeometry {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn finished_search(position: Position) -> PendingSearch {
+        let worker = thread::spawn(move || Ok(Some(position)));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !worker.is_finished() {
+            assert!(Instant::now() < deadline, "search thread did not finish");
+            thread::yield_now();
+        }
+        PendingSearch {
+            cancel: Arc::new(AtomicBool::new(false)),
+            worker,
+        }
+    }
+
+    #[test]
+    fn current_search_result_adds_one_stone() {
+        let mut app = GomokuApp::default();
+        app.mode = Mode::ManVsMachine;
+        app.human_player = Player::O;
+        app.pending_search = Some(finished_search((7, 7)));
+
+        let ctx = egui::Context::default();
+        app.update_bot(&ctx);
+        app.update_bot(&ctx);
+
+        assert_eq!(app.moves, [(7, 7)]);
+        assert_eq!(app.game.turn(), Player::O);
+        assert!(app.pending_search.is_none());
+    }
+
+    #[test]
+    fn new_game_discards_a_finished_search_result() {
+        let mut app = GomokuApp::default();
+        app.mode = Mode::ManVsMachine;
+        app.human_player = Player::O;
+        app.play((7, 7));
+        app.play((6, 6));
+        let pending = finished_search((5, 5));
+        let cancel = Arc::clone(&pending.cancel);
+        app.pending_search = Some(pending);
+
+        app.new_game();
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(app.bot_can_play());
+        app.update_bot(&egui::Context::default());
+
+        assert!(app.moves.is_empty());
+        assert!(app.pending_search.is_none());
     }
 }

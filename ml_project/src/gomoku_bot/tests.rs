@@ -4,6 +4,24 @@ type Position = (usize, usize);
 const PLAYERS: [ge::Player; 2] = [ge::Player::X, ge::Player::O];
 const DIRECTIONS: [(isize, isize); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
 
+fn search_forcing_line(
+    board: &ge::Board,
+    attacker: ge::Player,
+    to_move: ge::Player,
+    budget: usize,
+) -> ForcingResult {
+    super::search_forcing_line(board, attacker, to_move, budget, None).unwrap()
+}
+
+#[test]
+fn a_search_cancelled_before_start_returns_no_move() {
+    let cancel = AtomicBool::new(true);
+    assert_eq!(
+        best_move_alpha_beta_cancellable(ge::Board::new(), ge::Player::X, 6, &cancel),
+        Err(SearchCancelled)
+    );
+}
+
 // Forcing-search contract: budget caps all future half-moves, including moves
 // inferred by tactical shortcuts. A proof must have plies <= budget; a win
 // beyond that horizon is Unknown. An already finished win has plies = 0.
