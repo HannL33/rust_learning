@@ -17,7 +17,7 @@ The second command opens **tic-tac-toe**. Play as two humans or against a minima
 
 ## Data structures and algorithms
 
-In `data_structures_algs`, I implemented classic data structures and algorithms in Rust:
+In the `data-structures-algs` package, I implemented classic data structures and algorithms in Rust:
 
 - **Stack** with last-in, first-out operations backed by a `Vec`.
 - **Queue** with first-in, first-out operations built from two stacks.
@@ -31,18 +31,16 @@ In `data_structures_algs`, I implemented classic data structures and algorithms 
 The maze solver uses breadth-first search on a grid maze exported by [Maze Generator](https://www.mazegenerator.net/). It writes a new SVG with the solution overlaid in red. The parser expects the format used by the bundled maze.
 
 ```sh
-cargo run -p data_structures_algs --example maze_solver -- data_structures_algs/data/100x100_maze.svg /tmp/rust-playground-maze-solved.svg
+cargo run -p data-structures-algs --example maze_solver -- data-structures-algs/data/100x100_maze.svg /tmp/rust-playground-maze-solved.svg
 ```
 
-<img src="data_structures_algs/data/100x100_maze_solved.svg" width="400" alt="A 100 by 100 maze with its solution drawn in red">
+<img src="data-structures-algs/data/100x100_maze_solved.svg" width="400" alt="A 100 by 100 maze with its solution drawn in red">
 
-## Tests and roadmap
+## Tests
 
 ```sh
 cargo test --locked --workspace --all-targets
 ```
-
-The next game project is a Gomoku bot trained with reinforcement learning. The [roadmap](docs/roadmap.md) tracks that work and improvements to the existing projects.
 
 ## Use of AI
 

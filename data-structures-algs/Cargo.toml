@@ -1,5 +1,5 @@
 [package]
-name = "data_structures_algs"
+name = "data-structures-algs"
 version = "0.1.0"
 edition = "2024"
 
