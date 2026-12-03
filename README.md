@@ -44,4 +44,4 @@ cargo test --locked --workspace --all-targets
 
 ## Use of AI
 
-I used AI as a tutor and to help write tests. However last improvements in `PR #1` where implemented with some ai coding.
+I used AI as a tutor and to help write tests. However last improvements in `PR #1` and `PR #2` where implemented with some ai coding.
