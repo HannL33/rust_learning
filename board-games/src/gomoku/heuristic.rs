@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::{
-    gomoku_engine as ge,
-    gomoku_evaluation::{evaluate_in_progress, offset_position},
+use super::{
+    engine as ge,
+    evaluation::{evaluate_in_progress, offset_position},
 };
 const CLOSE_RANGE_PARAM: usize = 2;
 const FORCING_BUDGET: usize = 8;

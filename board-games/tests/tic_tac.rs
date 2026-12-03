@@ -1,6 +1,6 @@
-use ml_project::{
-    tic_tac_bot::{best_move, best_move_alpha_beta},
-    tic_tac_engine as tte,
+use board_games::tic_tac_toe::{
+    bot::{best_move, best_move_alpha_beta},
+    engine as tte,
 };
 
 type MoveFinder = fn(tte::Board, tte::Player) -> Option<usize>;

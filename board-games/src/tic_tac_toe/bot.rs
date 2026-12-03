@@ -1,4 +1,4 @@
-use crate::tic_tac_engine as tte;
+use super::engine as tte;
 
 /// A selected move and the number of search nodes visited while choosing it.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]

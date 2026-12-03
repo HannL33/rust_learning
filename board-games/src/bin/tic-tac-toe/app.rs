@@ -1,19 +1,5 @@
+use board_games::tic_tac_toe::{bot as ttb, engine as tte};
 use eframe::egui;
-use ml_project::tic_tac_bot as ttb;
-use ml_project::tic_tac_engine as tte;
-fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([420.0, 520.0])
-            .with_min_inner_size([420.0, 520.0]),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "Tic-Tac-Toe",
-        options,
-        Box::new(|_| Ok(Box::<MyApp>::default())),
-    )
-}
 
 #[derive(PartialEq, Clone, Copy)]
 enum Mode {
@@ -22,12 +8,12 @@ enum Mode {
     MachineVsMachine,
 }
 
-struct MyApp {
+pub(super) struct TicTacToeApp {
     game: tte::Game,
     mode: Mode,
     human_player: tte::Player,
 }
-impl Default for MyApp {
+impl Default for TicTacToeApp {
     fn default() -> Self {
         Self {
             game: tte::Game::new(),
@@ -36,7 +22,7 @@ impl Default for MyApp {
         }
     }
 }
-impl MyApp {
+impl TicTacToeApp {
     /// Draw the current board and returns the field that was clicked
     fn board_ui(&self, ui: &mut eframe::egui::Ui) -> Option<usize> {
         let mut clicked = None;
@@ -106,7 +92,7 @@ impl MyApp {
         clicked
     }
 }
-impl eframe::App for MyApp {
+impl eframe::App for TicTacToeApp {
     fn ui(&mut self, ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {
         eframe::egui::CentralPanel::default().show(ui, |ui| {
             ui.heading("Tic-Tac-Toe");

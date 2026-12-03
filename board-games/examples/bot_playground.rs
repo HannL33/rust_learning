@@ -1,5 +1,4 @@
-use ml_project::tic_tac_bot as ttb;
-use ml_project::tic_tac_engine as tte;
+use board_games::tic_tac_toe::{bot as ttb, engine as tte};
 
 fn main() -> Result<(), tte::MoveError> {
     // Indices: 0 1 2 / 3 4 5 / 6 7 8.

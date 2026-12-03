@@ -1,0 +1,21 @@
+[package]
+name = "board-games"
+version = "0.1.0"
+edition = "2024"
+default-run = "gomoku"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe"]
+
+[dependencies]
+eframe = { version = "0.36.2", optional = true }
+itertools = "0.15.0"
+
+[[bin]]
+name = "gomoku"
+required-features = ["gui"]
+
+[[bin]]
+name = "tic-tac-toe"
+required-features = ["gui"]

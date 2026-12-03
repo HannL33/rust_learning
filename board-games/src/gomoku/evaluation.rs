@@ -1,4 +1,4 @@
-use crate::gomoku_engine as ge;
+use super::engine as ge;
 
 pub fn evaluate(board: &ge::Board, player: ge::Player) -> f32 {
     match board.check_result() {

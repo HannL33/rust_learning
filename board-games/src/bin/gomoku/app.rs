@@ -7,11 +7,11 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
-use ml_project::{
-    gomoku_bot::{SearchCancelled, best_move_alpha_beta_cancellable},
-    gomoku_engine::{BOARD_SIZE, Cell, Game, GameResult, Player, Position},
+use board_games::gomoku::{
+    engine::{BOARD_SIZE, Cell, Game, GameResult, Player, Position},
+    heuristic::{SearchCancelled, best_move_alpha_beta_cancellable},
 };
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 const BACKGROUND: Color32 = Color32::from_rgb(218, 229, 219);
 const TEXT: Color32 = Color32::from_rgb(30, 48, 38);
