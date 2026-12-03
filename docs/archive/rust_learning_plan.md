@@ -1,5 +1,5 @@
-> **Note (EN):** this is my personal, day-by-day Rust study plan, written in Polish.
-> The code in this repository follows it. See the [README](README.md) for an English overview.
+> **Note (EN):** this is my original Rust study plan, written in Polish and kept for reference.
+> See the [README](../../README.md) for the current project overview.
 
 # Plan nauki Rust — od algorytmów do serwera HTTP
 

@@ -1,6 +1,5 @@
+use board_games::tic_tac_toe::{bot as ttb, engine as tte};
 use eframe::egui;
-use ml_project::tic_tac_bot as ttb;
-use ml_project::tic_tac_engine as tte;
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

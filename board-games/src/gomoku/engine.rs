@@ -248,7 +248,12 @@ impl Board {
     }
 }
 
-/// Enforces alternating turns, legal moves and the end of a Gomoku game.
+/// A freestyle Gomoku game that starts with X on an empty 15 × 15 board.
+///
+/// Five or more consecutive stones win. A full board with no winner is a draw.
+/// Use [`Self::board`] to read the position, [`Self::turn`] to identify the
+/// next player, and [`Self::play`] to advance the game. Read [`Self::result`]
+/// to determine whether play can continue.
 pub struct Game {
     board: Board,
     current_turn: Player,
@@ -262,6 +267,7 @@ impl Default for Game {
 }
 
 impl Game {
+    /// Starts a new game with X to play.
     pub fn new() -> Self {
         Game {
             board: Board::new(),
@@ -270,7 +276,8 @@ impl Game {
         }
     }
     /// Plays at a zero-based `(row, column)` position for the current player.
-    /// Rejected moves leave the board, turn and result unchanged.
+    /// Rejects moves after the game ends, outside the board or on an occupied
+    /// cell. Rejected moves leave the board, turn and result unchanged.
     pub fn play(&mut self, position: (usize, usize)) -> Result<(), MoveError> {
         if self.result != GameResult::InProgress {
             return Err(MoveError::GameFinished);
@@ -284,13 +291,16 @@ impl Game {
             Err(error) => Err(error),
         }
     }
+    /// Borrows the current board. Use [`Board::cells`] to read its cells.
     pub fn board(&self) -> &Board {
         &self.board
     }
 
+    /// Returns the next player in turn order, even after the game ends.
     pub fn turn(&self) -> Player {
         self.current_turn
     }
+    /// Returns whether play is ongoing, drawn or won by a player.
     pub fn result(&self) -> GameResult {
         self.result
     }

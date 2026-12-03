@@ -1,5 +1,5 @@
-//! Classic data structures and graph algorithms implemented from scratch in Rust,
-//! without leaning on the standard library's ready-made collections.
+//! Classic data structures and graph algorithms implemented in Rust, using
+//! standard collections as building blocks where useful.
 //!
 //! Each module is self-contained and unit-tested. The graph module powers the maze
 //! solver in `examples/maze_solver.rs`, which parses a real SVG maze, turns it into a

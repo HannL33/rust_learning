@@ -1,7 +1,7 @@
-use ml_project::{
-    gomoku_bot::{best_move_alpha_beta, minimax_alpha_beta},
-    gomoku_engine as ge,
-    gomoku_evaluation::evaluate,
+use board_games::gomoku::{
+    engine as ge,
+    evaluation::evaluate,
+    heuristic::{best_move_alpha_beta, minimax_alpha_beta},
 };
 
 type Position = (usize, usize);

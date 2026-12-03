@@ -1,0 +1,3 @@
+[workspace]
+members = ["board-games", "data_structures_algs"]
+resolver = "3"
